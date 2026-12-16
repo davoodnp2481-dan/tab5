@@ -231,8 +231,16 @@ data class Cabinet(
             if (bench) left + 60 + 120 * n else -260 - 250 * n,
             if (bench) height + 50 - 118 else (height * 1.1f).toInt() + 20 - 236, slim = bench))
         // lamps and meters start on the inner face of the open door
-        if (kind.isDoor) return copy(items = items + Item(id, kind, left + width * 13 / 10 + 100 * (n % 2), 60 + 110 * (n / 2)))
-        if (!kind.isDevice) return copy(items = items + Item(id, kind, left + 30, 40 + 120 * items.count { it.kind == kind && panelOf(it) == panel }, minOf(kind.w, width - 60)))
+        if (kind.isDoor) {
+            val spot = freeSpot(Item(id, kind, 0, 0), left + width * 12 / 10, left + width * 2 - kind.w, 40, height - kind.h - 40)
+            return copy(items = items + Item(id, kind, spot?.first ?: (left + width * 13 / 10 + 100 * (n % 2)), spot?.second ?: (60 + 110 * (n / 2))))
+        }
+        if (!kind.isDevice) {
+            val one = Item(id, kind, left + 30, 40, minOf(kind.w, width - 60))
+            val spot = if (kind == Kind.RAIL || kind == Kind.DUCT) null else freeSpot(one, left + 20, left + width - one.w - 20, 20, height - one.h - 10)
+            return copy(items = items + (if (spot != null) one.copy(x = spot.first, y = spot.second)
+                else one.copy(y = 40 + 120 * items.count { it.kind == kind && panelOf(it) == panel })))
+        }
         for (r in items.filter { it.kind == Kind.RAIL }.filter { panelOf(it) == panel || it.id == preferred }.sortedBy { it.id != preferred }) {
             val start = if (r.vertical) r.y else r.x
             for (p in start..(start + r.length - kind.w)) {
@@ -243,10 +251,27 @@ data class Cabinet(
         return this
     }
 
+    /** First free place (scanning rows, then columns) where a new part does not touch any other part. */
+    private fun freeSpot(n: Item, x0: Int, x1: Int, y0: Int, y1: Int): Pair<Int, Int>? {
+        val others = items.filter { it.kind != Kind.DUCT && !it.kind.isAccessory && it.kind != Kind.GLAND && it.kind != Kind.MOTOR && it.kind.isDoor == n.kind.isDoor }
+        var y = y0
+        while (y <= y1) {
+            var x = x0
+            while (x <= x1) {
+                if (others.none { n.copy(x = x, y = y).near(it, 6) }) return x to y
+                x += 10
+            }
+            y += 10
+        }
+        return null
+    }
+
     fun move(id: Int, x: Int, y: Int): Cabinet {
         val i = item(id) ?: return this
         if (i.kind.isAccessory) return copy(items = items.map { if (it.id == id) it.copy(x = x, y = y, host = null) else it })
-        if (!i.kind.isDevice) return replace(i.copy(x = x, y = y, slim = i.kind == Kind.DUCT && onDoor(x + i.w / 2f)))
+        // on the bench the motor only slides left and right along the wooden top and keeps its size
+        if (i.kind == Kind.MOTOR && bench) return replace(i.copy(x = x.coerceIn(0, maxOf(0, width * panels - i.w)), y = i.y))
+        if (!i.kind.isDevice) return replace(i.copy(x = x, y = y, slim = if (i.kind == Kind.MOTOR) i.slim else i.kind == Kind.DUCT && onDoor(x + i.w / 2f)))
         val cx = x + i.w / 2
         val cy = y + i.h / 2
         val r = items.firstOrNull {

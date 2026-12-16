@@ -58,6 +58,10 @@ import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.DoorFront
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -86,6 +90,10 @@ import com.industrial.simulator.cabinet.teacher.toTeacherChecks
 import com.industrial.simulator.cabinet.teacher.toTeacherSim
 import com.industrial.simulator.cabinet.teacher.SimSnap
 import com.industrial.simulator.simulation.SimResult
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalView
 import com.industrial.simulator.simulation.SimulationEngine
 
 /** Phase tester picture: 730 px tall = [TESTER_H_MM] mm; blade tip at picture px (2, 8), red end cap at (443, 681). */
@@ -126,6 +134,10 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     var spin by remember { mutableStateOf(0f) }
     var lastTouch by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
     var library by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
+    var canvasBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var savesOpen by remember { mutableStateOf(false) }
+    val rootView = LocalView.current
     var touch by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
     val haptic = LocalHapticFeedback.current
     // each lesson is saved on its own, so the free design is never overwritten
@@ -279,7 +291,6 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             }
             if (!bench) TextButton({ cab = cab.addPanel(); zoom = 1f; pan = Offset.Zero }) { Text("تابلوی جدید") }
             TextButton({ zoom = 1f; pan = Offset.Zero }) { Text("نمای کامل") }
-            TextButton({ library = true }) { Text("📚 کتابخانهٔ قطعات") }
         }
         val paths = remember(cab) { cab.layout() }
         if (wireFrom != null) Text(
@@ -309,36 +320,20 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             "اتصالات و منبع" to listOf(Kind.TERMINAL, Kind.NBAR, Kind.EBAR, Kind.GLAND),
             "بار و ابزار" to listOf(Kind.MOTOR, Kind.PROBE),
         )
-        if (library) Surface(tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
-            Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    groups.forEachIndexed { g, (name, _) -> TextButton({ cat = g }) { Text(name, fontWeight = if (cat == g) FontWeight.Bold else FontWeight.Normal) } }
-                    TextButton({ library = false }) { Text("✕") }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()).height(92.dp)) {
-                    groups[cat.coerceIn(0, groups.size - 1)].second.forEach { k ->
-                        Column(Modifier.width(84.dp).clickable {
-                            if (k == Kind.PROBE) {
-                                tester = true; live = true; sel = null; library = false; probeAt = centreTip()
-                                Toast.makeText(context, "سر فازمتر را روی ترمینال برق‌دار بگذارید (لمس ترمینال)", Toast.LENGTH_LONG).show()
-                                return@clickable
-                            }
-                            val next = cab.add(k, cab.item(sel)?.let { it.rail ?: it.id }, cab.panelOf(toMm(Offset(view.width / 2f, view.height / 2f)).x))
-                            val problem = when {
-                                bench && (k == Kind.DUCT && false || k.isDoor) -> "${k.title} فقط روی درب تابلو نصب می‌شود"
-                                next == cab -> if (k.isAccessory) "ابتدا کنتاکتور آزاد روی ریل افقی بگذارید" else "ابتدا ریلی با جای خالی اضافه کنید"
-                                else -> null
-                            }
-                            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
-                            else { cab = next; sel = next.items.last().id; library = false }
-                        }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            val res = context.resources.getIdentifier(thumbnail(k), "drawable", context.packageName)
-                            if (res != 0) Image(painterResource(res), k.title, Modifier.size(58.dp))
-                            Text(k.title, fontSize = 11.sp, maxLines = 1)
-                        }
-                    }
-                }
+        fun addPart(k: Kind) {
+            if (k == Kind.PROBE) {
+                tester = true; live = true; sel = null; probeAt = centreTip()
+                Toast.makeText(context, "سر فازمتر را روی ترمینال برق‌دار بگذارید (لمس ترمینال)", Toast.LENGTH_LONG).show()
+                return
             }
+            val next = cab.add(k, cab.item(sel)?.let { it.rail ?: it.id }, cab.panelOf(toMm(Offset(view.width / 2f, view.height / 2f)).x))
+            val problem = when {
+                bench && k.isDoor -> "${k.title} فقط روی درب تابلو نصب می‌شود"
+                next == cab -> if (k.isAccessory) "ابتدا کنتاکتور آزاد روی ریل افقی بگذارید" else "ابتدا ریلی با جای خالی اضافه کنید"
+                else -> null
+            }
+            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+            else { cab = next; sel = next.items.last().id }   // the library stays open for the next part
         }
         val wire = picked
         if (wire != null && wire in cab.wires) TextButton({
@@ -360,7 +355,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             }
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { view = it }) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { view = it }.onGloballyPositioned { canvasBounds = it.boundsInWindow() }) {
                 Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -562,7 +557,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 }
                                 clipPath(hidden, ClipOp.Difference) {
                                 if (links[n] == picked) line(Color(0xFFFF9800), 48f)
-                                if (result?.wireLabels?.get("w$n")?.isNotEmpty() == true) line(Color(0xAAFFEB3B), 40f)
+                                if (live && carriesPhase(result?.wireLabels?.get("w$n"))) line(Color(0xAAFFEB3B), 40f)
                                 val (edge, main, shine) = insulation(colors[n])
                                 line(edge, 23f)
                                 line(main, 18f)
@@ -611,18 +606,27 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 val off = motion[i.id] ?: 0f
                                 val nm = if (i.kind == Kind.MCB1) "mcb1" else "mcb3"
                                 drawImage(extra.getValue("${nm}on"), dstOffset = IntOffset(at.x.toInt(), at.y.toInt()), dstSize = IntSize(sz.width.toInt(), sz.height.toInt()), alpha = 1f - off)
-                                drawImage(extra.getValue("${nm}off"), dstOffset = IntOffset(at.x.toInt(), at.y.toInt()), dstSize = IntSize(sz.width.toInt(), sz.height.toInt()), alpha = off)
+                                // only the switch area (handle, indicator and its frame) fades to the other position, not the whole picture
+                                val other = extra.getValue("${nm}off")
+                                val y0 = if (i.kind == Kind.MCB1) 0.26f else 0.10f
+                                val y1 = if (i.kind == Kind.MCB1) 0.84f else 0.66f
+                                drawImage(other, IntOffset(0, (y0 * other.height).toInt()), IntSize(other.width, ((y1 - y0) * other.height).toInt()),
+                                    IntOffset(at.x.toInt(), (at.y + y0 * sz.height).toInt()), IntSize(sz.width.toInt(), ((y1 - y0) * sz.height).toInt()), alpha = off)
                             } else if (i.kind == Kind.PHASEREL || i.kind == Kind.BULB || i.kind.isWallSwitch) {
                                 val nm = when (i.kind) { Kind.PHASEREL -> "relay"; Kind.BULB -> "bulb"; Kind.SW1 -> "swa"; Kind.SW2 -> "swb"; Kind.SW3 -> "swc"; else -> "swd" }
                                 val ox = at.x; val oy = at.y; val sw = sz.width; val sh = sz.height
                                 drawImage(extra.getValue(nm), dstOffset = IntOffset(ox.toInt(), oy.toInt()), dstSize = IntSize(sw.toInt(), sh.toInt()))
                                 val lit = live && result?.coilsOn?.contains("${i.id}") == true
                                 if (i.kind == Kind.BULB) {
-                                    val glow = result?.level?.get("${i.id}") ?: 0f
-                                    if (live && lit || glow > 0.05f) {
-                                        val g = minOf(1f, maxOf(glow, if (lit) 1f else 0f))
-                                        drawCircle(Color(0xFFFFE082).copy(alpha = 0.55f * g), sw * 0.5f, Offset(ox + sw * 0.5f, oy + sh * 0.7f))
-                                        drawCircle(Color(0xFFFFF59D).copy(alpha = 0.6f * g), sw * 0.3f, Offset(ox + sw * 0.5f, oy + sh * 0.72f))
+                                    // the light stays inside the glass bulb: a bright disc clipped to the bulb circle
+                                    if (lit) {
+                                        val bc = Offset(ox + sw * 0.5f, oy + sh * 0.68f)
+                                        val br = sw * 0.37f
+                                        val bulb = Path().apply { addOval(Rect(bc.x - br, bc.y - br, bc.x + br, bc.y + br)) }
+                                        clipPath(bulb) {
+                                            drawCircle(Color(0xFFFFF176).copy(alpha = 0.85f), br, bc)
+                                            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White, Color(0xFFFFF59D), Color(0x00FFD54F)), bc, br), br, bc)
+                                        }
                                     }
                                 } else if (i.kind.isWallSwitch) {
                                     // the rocker keys tilt: the pressed half darkens, the raised half brightens; the orange pilot glows when closed
@@ -853,14 +857,43 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                         }
                     }
                 }
-                if (!bench) repeat(cab.panels) { n ->
+                if (!bench && !capturing) repeat(cab.panels) { n ->
                     val below = origin() + Offset((n * cab.step + cab.width / 2f) * pxPerMm(), cab.height * 1.13f * pxPerMm())
                     FilledTonalIconButton(
                         { haptic.performHapticFeedback(HapticFeedbackType.LongPress); CabSound.play(if (n in closedDoors) CabSfx.DOOR_OPEN else CabSfx.DOOR_CLOSE); closedDoors = if (n in closedDoors) closedDoors - n else closedDoors + n; sel = null; wireFrom = null; picked = null },
                         Modifier.absoluteOffset { IntOffset((below.x - 22.dp.toPx()).roundToInt(), below.y.roundToInt()) }.size(44.dp),
                     ) { Icon(if (n in closedDoors) Icons.Filled.DoorFront else Icons.Filled.MeetingRoom, "درب تابلو ${n + 1}") }
                 }
-                teacher?.let { t ->
+                if (library && !capturing) Surface(
+                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(132.dp),
+                    tonalElevation = 8.dp, shadowElevation = 8.dp, shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                    color = Color(0xF2FFFFFF),
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().background(Color(0xFF455A64)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("قطعات", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("✕", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { library = false }.padding(4.dp))
+                        }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            groups.forEach { (name, kinds) ->
+                                Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF455A64), modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                                kinds.forEach { k ->
+                                    Surface(
+                                        Modifier.fillMaxWidth().clickable { addPart(k) },
+                                        shape = RoundedCornerShape(10.dp), color = Color(0xFFF2F5F8), tonalElevation = 1.dp,
+                                    ) {
+                                        Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            val res = context.resources.getIdentifier(thumbnail(k), "drawable", context.packageName)
+                                            if (res != 0) Image(painterResource(res), k.title, Modifier.size(54.dp))
+                                            Text(k.title, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!capturing) teacher?.let { t ->
                     TeacherPanel(
                         controller = t, selectedPart = sel,
                         external = if (lesson != null) { lv: Int -> cab.hint(lesson, lv.coerceIn(1, 3)) } else null,
@@ -869,7 +902,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     )
                 }
                 val item = cab.item(sel)
-                if (item != null && view.width > 0 && !live) {
+                if (item != null && view.width > 0 && !live && !capturing) {
                     val under = origin() + Offset(item.x.toFloat(), (item.y + item.h).toFloat()) * pxPerMm()
                     Surface(
                         Modifier.absoluteOffset {
@@ -887,8 +920,85 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                 }
             }
         }
+        Surface(color = Color(0xFF37474F), shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                @Composable
+                fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, click: () -> Unit) {
+                    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) Color(0x33FFFFFF) else Color.Transparent).clickable { click() }.padding(horizontal = 18.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, label, tint = Color.White)
+                        Text(label, color = Color.White, fontSize = 11.sp)
+                    }
+                }
+                tool(Icons.Filled.Widgets, "قطعات", library) { library = !library }
+                tool(Icons.Filled.Save, "ذخیره") { savesOpen = true }
+                tool(Icons.Filled.PhotoCamera, "عکس") {
+                    sel = null; picked = null; wireFrom = null; capturing = true
+                }
+            }
+        }
     }
     LaunchedEffect(level) { if (level > 0 && lesson != null) speak(cab.hint(lesson, level)) }
+    // photo of the board: hide the overlays for a moment, grab the canvas area of the window and share it as a PNG
+    LaunchedEffect(capturing) {
+        if (!capturing) return@LaunchedEffect
+        delay(250)
+        try {
+            val r = canvasBounds
+            val full = android.graphics.Bitmap.createBitmap(rootView.width, rootView.height, android.graphics.Bitmap.Config.ARGB_8888)
+            rootView.draw(android.graphics.Canvas(full))
+            val shot = if (r != null) android.graphics.Bitmap.createBitmap(full,
+                r.left.toInt().coerceIn(0, full.width - 1), r.top.toInt().coerceIn(0, full.height - 1),
+                r.width.toInt().coerceAtMost(full.width - r.left.toInt().coerceIn(0, full.width - 1)).coerceAtLeast(1),
+                r.height.toInt().coerceAtMost(full.height - r.top.toInt().coerceIn(0, full.height - 1)).coerceAtLeast(1)) else full
+            val file = withContext(Dispatchers.IO) {
+                val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                java.io.File(dir, "madarazma_${if (bench) "bench" else "cabinet"}_${System.currentTimeMillis()}.png").also { f ->
+                    java.io.FileOutputStream(f).use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"; putExtra(android.content.Intent.EXTRA_STREAM, uri); addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, if (bench) "ارسال تصویر میز کار" else "ارسال تصویر تابلو"))
+        } catch (e: Throwable) {
+            Toast.makeText(context, "ساخت تصویر ممکن نشد", Toast.LENGTH_SHORT).show()
+        }
+        capturing = false
+    }
+    if (savesOpen) {
+        val slotsKey = "slots_$key"
+        fun readSlots(): Map<String, String> = runCatching { Json.decodeFromString<Map<String, String>>(prefs.getString(slotsKey, "{}")!!) }.getOrDefault(emptyMap())
+        var slots by remember { mutableStateOf(readSlots()) }
+        var name by remember { mutableStateOf("") }
+        fun store(m: Map<String, String>) { slots = m; prefs.edit().putString(slotsKey, Json.encodeToString(m)).apply() }
+        AlertDialog(
+            onDismissRequest = { savesOpen = false },
+            confirmButton = { TextButton({ savesOpen = false }) { Text("بستن") } },
+            title = { Text(if (bench) "ذخیره‌های میز کار" else if (lesson != null) "ذخیره‌های این درس" else "ذخیره‌های تابلو") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(name, { name = it }, label = { Text("نام ذخیره") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button({
+                        val n = name.trim().ifEmpty { "ذخیره ${slots.size + 1}" }
+                        store(slots + (n to Json.encodeToString(cab))); name = ""
+                        Toast.makeText(context, "ذخیره شد: $n", Toast.LENGTH_SHORT).show()
+                    }, Modifier.fillMaxWidth()) { Text("ذخیره وضعیت فعلی") }
+                    if (slots.isEmpty()) Text("هنوز چیزی ذخیره نشده است", fontSize = 12.sp)
+                    slots.forEach { (n, json) ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(n, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            TextButton({
+                                runCatching { Json.decodeFromString<Cabinet>(json) }.onSuccess { cab = it; sel = null; picked = null; wireFrom = null; live = false; latched = emptySet(); savesOpen = false }
+                                    .onFailure { Toast.makeText(context, "این ذخیره خراب است", Toast.LENGTH_SHORT).show() }
+                            }) { Text("باز کردن") }
+                            TextButton({ store(slots - n) }) { Text("حذف") }
+                        }
+                    }
+                }
+            },
+        )
+    }
     // the teacher introduces the lesson: the goal first, then the parts needed for this circuit
     LaunchedEffect(Unit) {
         if (lesson != null) {
