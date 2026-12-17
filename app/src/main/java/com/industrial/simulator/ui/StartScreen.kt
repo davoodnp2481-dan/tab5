@@ -60,7 +60,7 @@ fun StartScreen(
 
     if (showParts) {
         androidx.activity.compose.BackHandler { showParts = false }
-        PartsScreen { showParts = false }
+        HelpScreen { showParts = false }
         return
     }
 
@@ -84,7 +84,6 @@ fun StartScreen(
                 }
             }
         }
-        item { HomeCard(Icons.Filled.School, "شناخت قطعات", "تصویر، کاربرد و ترمینال‌ها", Color(0xFF2E7D32)) { showParts = true } }
         item { HomeCard(Icons.Filled.School, "پروژه‌های کارگاهی", "آموزش، سیم‌کشی و ارزیابی", Color(0xFFB23A48)) { showLessons = true } }
         item { HomeCard(Icons.Filled.Dashboard, "کارگاه برق", "تابلو برق یا میز کار", Color(0xFF6A4C93)) { showCabinet = true } }
         item { HomeCard(Icons.Filled.Add, "طراحی و شبیه‌سازی", "ساخت مدار فرمان و قدرت", Color(0xFFE67E00)) { showNew = true } }
@@ -94,6 +93,7 @@ fun StartScreen(
             item { Text("پروژه‌های اخیر", fontWeight = FontWeight.Bold, color = Color(0xFF37474F)) }
             items(recents) { r -> HomeCard(Icons.Filled.Description, r.name, "پروژهٔ اخیر", Color(0xFF78909C)) { onOpenRecent(r) } }
         }
+        item { HomeCard(Icons.Filled.Info, "راهنمایی", "معرفی ساده‌ی همه‌ی بخش‌ها و روش کار با آن‌ها", Color(0xFF2E7D32)) { showParts = true } }
         item { TextButton({ showAbout = true }, Modifier.fillMaxWidth()) { Text("درباره برنامه") } }
     }
 

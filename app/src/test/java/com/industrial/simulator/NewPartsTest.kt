@@ -66,7 +66,50 @@ class NewPartsTest {
         val c = Cabinet(items = listOf(Item(1, Kind.GLAND, 10, 300, cable = 3), Item(2, Kind.VOLT, 100, 100)))
             .connect(1, "L1", 2, "R").connect(1, "L2", 2, "S")
         val r = run(c, emptySet())
-        assertEquals(381f, c.voltmeterReading(2, r.wireLabels), 2f)
+        assertEquals(381f, c.voltmeterReading(2, r.termLabels, 0), 2f)
+    }
+
+    @Test fun rcdNeedsPhaseAndNeutral() {
+        fun cab(withN: Boolean): Cabinet {
+            var c = bench(Kind.RCD to 0, Kind.BULB to 0).connect(1, "L1", 2, "1").connect(2, "2", 3, "x1").connect(3, "x2", 1, "N")
+            if (withN) c = c.connect(1, "N", 2, "N")
+            return c
+        }
+        assertTrue("phase and neutral: the RCD passes power", "3" in run(cab(true), emptySet()).coilsOn)
+        assertFalse("no neutral on the RCD: it stays off", "3" in run(cab(false), emptySet()).coilsOn)
+        assertFalse("tripped RCD", "3" in run(cab(true), setOf("2")).coilsOn)
+    }
+
+    @Test fun freeScrewUnderLiveBreakerCarriesPhase() {
+        val c = bench(Kind.MCB1 to 0).connect(1, "L1", 2, "1")
+        val r = run(c, emptySet())
+        assertTrue(r.termLabels[c.simTerminal(2, "2")!!].orEmpty().any { it == "L" || it == "L1" })
+        assertTrue("breaker off: nothing below", r.termLabels[c.simTerminal(2, "2")!!] == null || run(c, setOf("2")).termLabels[c.simTerminal(2, "2")!!].isNullOrEmpty())
+    }
+
+    @Test fun voltmeterModes() {
+        val c = Cabinet(items = listOf(Item(1, Kind.GLAND, 10, 300, cable = 3), Item(2, Kind.VOLT, 100, 100)))
+            .connect(1, "L1", 2, "R").connect(1, "L2", 2, "S").connect(1, "L3", 2, "T").connect(1, "N", 2, "N")
+        val r = run(c, emptySet())
+        for (m in 0..2) assertEquals(381f, c.voltmeterReading(2, r.termLabels, m), 2f)
+        for (m in 3..5) assertEquals(220f, c.voltmeterReading(2, r.termLabels, m), 2f)
+    }
+
+    @Test fun photocellSwitchesLoadOnlyInTheDark() {
+        val c = bench(Kind.PHOTO to 0, Kind.BULB to 0).connect(1, "L1", 2, "L").connect(1, "N", 2, "N")
+            .connect(2, "Load", 3, "x1").connect(3, "x2", 1, "N")
+        assertFalse("daylight", "3" in run(c, emptySet()).coilsOn)
+        assertTrue("dark", "3" in run(c, setOf("2")).coilsOn)
+    }
+
+    @Test fun capacitorLetsThreePhaseMotorRunOnSinglePhase() {
+        fun cab(withCap: Boolean): Cabinet {
+            var c = bench(Kind.MOTOR to 0, Kind.CAP to 0).connect(1, "L1", 2, "U").connect(1, "N", 2, "V")
+            if (withCap) c = c.connect(3, "a", 2, "U").connect(3, "b", 2, "W")
+            return c
+        }
+        assertTrue((run(cab(true), emptySet()).motorDir["2"] ?: 0) != 0)
+        assertEquals(0, run(cab(false), emptySet()).motorDir["2"] ?: 0)
     }
 
     @Test fun benchWiresAvoidPartsAndRails() {
@@ -89,3 +132,4 @@ class NewPartsTest {
         }
     }
 }
+

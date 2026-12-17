@@ -6,7 +6,7 @@ object CoilTypes {
     private val offDelay = setOf("timer_tof")
     private val plain = setOf(
         "coil", "relay_coil", "relay_special", "relay_polar", "relay_em", "relay_remanent",
-        "relay_bimetal", "relay_oc", "relay_rev", "contactor", "relay_unit", "phase_mon",
+        "relay_bimetal", "relay_oc", "relay_rev", "contactor", "relay_unit", "phase_mon", "rcd", "photo_sw",
     )
     fun isTimer(type: String) = type in onDelay || type in offDelay
     fun isOnDelay(type: String) = type in onDelay

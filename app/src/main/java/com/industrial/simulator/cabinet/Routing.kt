@@ -11,7 +11,7 @@ private fun Item.end() = if (vertical) P(x + w / 2f, (y + h).toFloat()) else P((
  * Wire path from device [a] to [b]: a short lead leaving each device at right angles to its rail (never
  * crossing another rail), then duct centre lines only. [fa], [fb] place the terminal along the device.
  */
-fun Cabinet.route(a: Int, at: String, b: Int, bt: String): List<P>? {
+fun Cabinet.route(a: Int, at: String, b: Int, bt: String, relaxed: Boolean = false): List<P>? {
     val ducts = items.filter { it.kind == Kind.DUCT }
     val on = ducts.map { mutableListOf(it.start(), it.end()) }
     fun enter(id: Int, name: String): Pair<List<P>, P>? {
@@ -26,14 +26,19 @@ fun Cabinet.route(a: Int, at: String, b: Int, bt: String): List<P>? {
                 (d.kind == Kind.AUX && lower))
         val sideX = if (!beside) null else if (pin.x < host!!.x + host.w / 2f) host.x - 4f else host.x + host.w + 4f
         val lane = if (d.kind == Kind.AUX && beside) d.y + d.h + 3f + 3f * (names(d).indexOf(name) % 4) else null
-        val t = sideX ?: if (d.vertical) pin.y else pin.x
+        // the upper screws of an auxiliary block pass through the black gaps between L1/L2 and L2/L3 of the contactor,
+        // so the power screws stay free
+        val upperAux = d.kind == Kind.AUX && !d.vertical && !d.flipped && host?.kind == Kind.CONTACTOR && !lower && name in listOf("13", "21", "33", "41")
+        val gapX = if (!upperAux) null else host!!.x + host.w * (if (name == "13" || name == "21") 0.36f else 0.64f) + (if (name == "13" || name == "33") -1.6f else 1.6f)
+        val gapLane = if (gapX == null) null else pin.y - 5f - 1.5f * (if (name == "13" || name == "33") 0 else 1)
+        val t = gapX ?: sideX ?: if (d.vertical) pin.y else pin.x
         val mid = if (d.vertical) pin.x else pin.y
         var best: Triple<Int, P, P>? = null
         var dist = Float.MAX_VALUE
         ducts.forEachIndexed { i, u ->
             if (u.vertical != d.vertical) return@forEachIndexed
             // upper screws always leave through the duct above, lower screws through the duct below
-            if (d.kind.terminals.isNotEmpty() && d.kind != Kind.NBAR && d.kind != Kind.EBAR && (u.start().y < pin.y) != (pin.y < d.y + d.h / 2f)) return@forEachIndexed
+            if (!relaxed && d.kind.terminals.isNotEmpty() && d.kind != Kind.NBAR && d.kind != Kind.EBAR && (u.start().y < pin.y) != (pin.y < d.y + d.h / 2f)) return@forEachIndexed
             val s = u.start()
             val e = u.end()
             if (if (d.vertical) t !in s.y..e.y else t !in s.x..e.x) return@forEachIndexed
@@ -54,7 +59,8 @@ fun Cabinet.route(a: Int, at: String, b: Int, bt: String): List<P>? {
         }
         val (i, from, q) = best ?: return null
         on[i].add(q)
-        val lead = if (sideX == null) listOf(pin)
+        val lead = if (gapX != null) listOf(pin, P(pin.x, gapLane!!), P(gapX, gapLane))
+            else if (sideX == null) listOf(pin)
             else listOfNotNull(pin, lane?.let { P(pin.x, it) }, P(sideX, lane ?: pin.y))
         return lead to q
     }
@@ -129,7 +135,7 @@ fun Cabinet.benchRoute(w: Link): List<P>? {
     // visible gaps between neighbouring parts of one rail
     val gaps = rails.associate { r ->
         val on = parts.filter { it.rail == r.id }.sortedBy { it.x }
-        r.id to on.zipWithNext().mapNotNull { (m, n) -> if (n.x - (m.x + m.w) >= 3) (m.x + m.w + 0.5f) to (n.x - 0.5f) else null }
+        r.id to on.zipWithNext().mapNotNull { (m, n) -> if (n.x - (m.x + m.w) in 3..24) (m.x + m.w + 0.5f) to (n.x - 0.5f) else null }
     }
     fun dirOf(i: Item, p: P) = if (i.kind == Kind.BULB) (if (p.x < i.x + i.w / 2f) 3 else 1) else if (p.y < i.y + i.h / 2f) 0 else 2
     val clear = 6f
@@ -215,10 +221,11 @@ private fun simplify(path: List<P>): List<P> {
 /** All wires, laid side by side (touching) inside the ducts they share. Null = no duct route. */
 fun Cabinet.layout(): List<List<P>?> {
     // wires between two panels leave through a gland, run outside, and enter through the other gland
+    var relaxed = false
     fun path(w: Link): List<P>? {
         val pa = panelOf((point(w.a, w.at) ?: return null).x)
         val pb = panelOf((point(w.b, w.bt) ?: return null).x)
-        if (pa == pb) return route(w.a, w.at, w.b, w.bt)
+        if (pa == pb) return route(w.a, w.at, w.b, w.bt, relaxed)
         fun gland(p: Int) = items.firstOrNull { it.kind == Kind.GLAND && panelOf(it.x.toFloat()) == p && it.y > 0 }
         val ga = gland(pa) ?: return null
         val gb = gland(pb) ?: return null
@@ -288,7 +295,7 @@ fun Cabinet.layout(): List<List<P>?> {
     }
     val ducted = bench && items.any { it.kind == Kind.DUCT }
     val paths = allWires().map { w ->
-        (door(w) ?: stacked(w) ?: if (bench) ((if (ducted) path(w) else null) ?: benchRoute(w) ?: open(w)) else path(w) ?: direct(w))?.let { simplify(it) }
+        (door(w) ?: stacked(w) ?: if (bench) ((if (ducted) (path(w) ?: run { relaxed = true; path(w).also { relaxed = false } }) else null) ?: benchRoute(w) ?: open(w)) else path(w) ?: direct(w))?.let { simplify(it) }
     }
     fun key(m: P, n: P) = if (m.y == n.y) true to m.y else false to m.x
     val lanes = HashMap<Pair<Boolean, Float>, MutableList<Int>>()

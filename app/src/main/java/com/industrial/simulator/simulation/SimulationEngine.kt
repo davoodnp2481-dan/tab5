@@ -22,6 +22,8 @@ data class SimResult(
     val motorDir: Map<String, Int> = emptyMap(),
     /** Wire id -> supply labels (L, N, L1 ...) present on that wire. Empty = no voltage. */
     val wireLabels: Map<String, Set<String>> = emptyMap(),
+    /** "componentId|terminal" -> supply labels present on that terminal (also for terminals without a wire). */
+    val termLabels: Map<String, Set<String>> = emptyMap(),
     val timers: Map<String, TimerState> = emptyMap(),
     /** Current position of multi-position selectors. */
     val positions: Map<String, Int> = emptyMap(),
@@ -136,6 +138,14 @@ private class CrossSwitch : ComponentBehavior {
     override fun operated(c: Component, ctx: SimContext) = c.id in ctx.latched
 }
 
+/** Residual-current device: works only while it is supplied with phase and neutral, and not switched off or tripped. */
+private class RcdBehavior : ComponentBehavior {
+    override val indicatesState get() = false
+    override fun conducts(c: Component, ctx: SimContext) =
+        if (c.reference in ctx.coilRefsOn && c.id !in ctx.latched) listOf("1" to "2", "N" to "N2") else emptyList()
+    override fun operated(c: Component, ctx: SimContext) = c.id in ctx.latched
+}
+
 /** Multi-pole breaker: all poles conduct unless switched off (latched). */
 private class ByLatchPoles(private val pairs: List<Pair<String, String>>) : ComponentBehavior {
     override val indicatesState get() = false
@@ -199,6 +209,9 @@ object BehaviorRegistry {
         register("sw_double", DoubleSwitch())
         register("sw_two_way", TwoWaySwitch())
         register("sw_cross", CrossSwitch())
+        register("rcd", RcdBehavior())
+        register("photo_sw", CoilUnit(listOf("L" to "Load"), emptyList()))
+        register("cap_run", Always("1" to "2"))
         register("phase_mon", CoilUnit(listOf("15" to "18", "25" to "28"), listOf("15" to "16", "25" to "26")))
         register("mcb1", ByLatchPoles(listOf("1" to "2")))
         listOf("mcb3", "mccb3").forEach { register(it, ByLatchPoles(three)) }
@@ -254,7 +267,7 @@ object SimulationEngine {
     private val breakers = setOf("mcb1", "mcb3", "mccb3")
     private val thermals = setOf("thermal3", "thermal_unit")
 
-    private class Nets(private val project: Project, private val ctx: SimContext, blocked: Set<String> = emptySet()) {
+    private class Nets(val project: Project, private val ctx: SimContext, blocked: Set<String> = emptySet()) {
         private val parent = HashMap<TerminalRef, TerminalRef>()
         private val labels = HashMap<TerminalRef, MutableSet<String>>()
 
@@ -391,6 +404,7 @@ object SimulationEngine {
         }
 
         fun same(c: String, a: String, b: String) = find(TerminalRef(c, a)) == find(TerminalRef(c, b))
+        fun isLatched(id: String) = id in ctx.latched
         fun labelsOf(c: String, t: String): Set<String> = labels[find(TerminalRef(c, t))] ?: emptySet()
         fun allNets(): Collection<Set<String>> = labels.values
     }
@@ -401,6 +415,8 @@ object SimulationEngine {
     /** A coil pulls in only with enough voltage (>= 70 % of rated) and only while it is not burnt. */
     private fun coilWant(n: Nets, c: Component, burnt: Set<String>): Boolean {
         if (c.id in burnt) return false
+        if (c.type == "rcd") return voltageAcross(n, c.id, "1", "N") >= 154f && "N" in n.labelsOf(c.id, "N")            // needs phase AND neutral
+        if (c.type == "photo_sw") return voltageAcross(n, c.id, "L", "N") >= 154f && "N" in n.labelsOf(c.id, "N") && n.isLatched(c.id)   // supplied and in the dark
         if (c.type == "phase_mon") {
             // energised only while all three line voltages are present and balanced (R-S, S-T, T-R)
             val u = listOf(voltageAcross(n, c.id, "R", "S"), voltageAcross(n, c.id, "S", "T"), voltageAcross(n, c.id, "T", "R"))
@@ -431,6 +447,11 @@ object SimulationEngine {
             }
             "motor3" -> {
                 val s = v("*")
+                // single-phase supply with a run capacitor: L and N on two terminals, the capacitor net on a third
+                val labs = listOf("U", "V", "W").map { n.labelsOf(c.id, it) }
+                val nets = listOf("U", "V", "W").map { n.find(TerminalRef(c.id, it)) }
+                val cap = n.project.components.firstOrNull { k -> k.type == "cap_run" && nets.count { it == n.find(TerminalRef(k.id, "1")) } >= 2 }   // the capacitor joins two winding terminals
+                if (cap != null && labs.any { "N" in it } && labs.any { l -> l.any { it in setOf("L", "L1", "L2", "L3") } }) return MM(run = true, dir = 1, ratio = 0.9f)
                 val r = listOf("U", "V", "W").map { ((v(it) - s).abs() / 220.0).toFloat() }
                 val d = sequence(v("U"), v("V"))
                 val all = listOf("U", "V", "W").map { n.labelsOf(c.id, it) }
@@ -721,8 +742,13 @@ object SimulationEngine {
         }
 
         val wireLabels = project.wires.associate { it.id to nets.labelsOf(it.start.componentId, it.start.terminal) }
+        val termLabels = HashMap<String, Set<String>>()
+        for (c in project.components) {
+            val def = ComponentRegistry.get(c.type) ?: continue
+            for (t in def.terminals) { val l = nets.labelsOf(c.id, t.name); if (l.isNotEmpty()) termLabels["${c.id}|${t.name}"] = l }
+        }
         val result = SimResult(
-            coilsOn = on, active = active, operated = operated, motorDir = dirNow, wireLabels = wireLabels,
+            coilsOn = on, active = active, operated = operated, motorDir = dirNow, wireLabels = wireLabels, termLabels = termLabels,
             timers = timers, positions = positions, faults = faults.distinctBy { it.message },
             speed = speedNow, brake = brakeSet, level = level, heat = heat, currents = currents,
             burnt = burnt, latched = latched,

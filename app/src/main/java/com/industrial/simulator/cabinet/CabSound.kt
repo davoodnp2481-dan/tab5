@@ -36,16 +36,29 @@ object CabSound {
             CabSfx.CONTACTOR -> buf(0.25f).also { hit(it, 0f, 180f, 35f, 0.4f, 1f); hit(it, 0f, 3000f, 120f, 0.8f, 0.6f); hit(it, 0.06f, 1200f, 70f, 0.7f, 0.4f) }
             CabSfx.BUTTON -> buf(0.08f).also { hit(it, 0f, 1800f, 130f, 0.6f, 0.7f) }
             CabSfx.RELAY -> buf(0.1f).also { hit(it, 0f, 2800f, 140f, 0.7f, 0.6f); hit(it, 0.03f, 1400f, 100f, 0.5f, 0.4f) }
-            CabSfx.DOOR_OPEN -> buf(0.55f).also {
-                // hinge creak followed by the latch release
-                hit(it, 0f, 2000f, 220f, 0.9f, 0.5f)
-                val s = (0.08f * RATE).toInt()
-                for (n in s until (0.45f * RATE).toInt()) {
+            CabSfx.DOOR_OPEN -> buf(0.7f).also {
+                // two latch clicks, then a short, soft hinge squeak and the swish of the door moving
+                hit(it, 0f, 2400f, 260f, 0.8f, 0.7f); hit(it, 0.015f, 900f, 180f, 0.5f, 0.5f)
+                hit(it, 0.11f, 2000f, 240f, 0.8f, 0.55f)
+                val s = (0.2f * RATE).toInt()
+                for (n in s until (0.5f * RATE).toInt()) {
                     val t = (n - s) / RATE.toFloat()
-                    it[n] += 0.18f * sin(2 * PI * (420 + 260 * t) * t).toFloat() * (1 - t / 0.37f) * (0.6f + 0.4f * sin(2 * PI * 34 * t).toFloat())
+                    val env = sin(PI * t / 0.3).toFloat()
+                    it[n] += 0.10f * env * sin(2 * PI * (1500 + 350 * sin(2 * PI * 9 * t)) * t).toFloat()
+                    it[n] += 0.05f * env * (rnd.nextFloat() * 2 - 1)
                 }
             }
-            CabSfx.DOOR_CLOSE -> buf(0.45f).also { hit(it, 0f, 110f, 14f, 0.35f, 1f); hit(it, 0f, 900f, 45f, 0.8f, 0.5f); hit(it, 0.14f, 2200f, 150f, 0.7f, 0.45f) }
+            CabSfx.DOOR_CLOSE -> buf(0.75f).also {
+                // swish, heavy thump of the sheet-metal door, metallic ring, then the latch click
+                val s = (0.02f * RATE).toInt()
+                for (n in s until (0.26f * RATE).toInt()) {
+                    val t = (n - s) / RATE.toFloat()
+                    it[n] += 0.14f * (t / 0.24f) * (rnd.nextFloat() * 2 - 1)
+                }
+                hit(it, 0.26f, 75f, 11f, 0.3f, 1f); hit(it, 0.26f, 210f, 28f, 0.6f, 0.55f)
+                hit(it, 0.27f, 3100f, 28f, 0.2f, 0.18f); hit(it, 0.27f, 1750f, 22f, 0.2f, 0.2f)
+                hit(it, 0.40f, 2500f, 240f, 0.8f, 0.55f)
+            }
         }
         val peak = b.maxOfOrNull { kotlin.math.abs(it) }?.takeIf { it > 0f } ?: 1f
         return ShortArray(b.size) { (b[it] / peak * 0.85f * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort() }

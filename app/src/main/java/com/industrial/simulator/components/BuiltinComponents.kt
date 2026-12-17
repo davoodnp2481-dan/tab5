@@ -278,6 +278,12 @@ object BuiltinComponents {
                 T("15", -30f, 45f), T("16", 0f, 45f), T("18", 30f, 45f), T("25", 50f, 45f), T("26", 60f, 45f), T("28", 70f, 45f)),
             noOpen(), hidden = true))
 
+        r.register(ComponentDefinition("rcd", "محافظ جان (RCD)", PROTECTION, "Q", 40f, 45f,
+            listOf(T("1", -15f, -40f), T("N", 15f, -40f), T("2", -15f, 40f), T("N2", 15f, 40f), T("A1", -30f, 0f), T("A2", 30f, 0f)), noOpen(), hidden = true))
+        r.register(ComponentDefinition("photo_sw", "فتوسل", CONTROL, "B", 40f, 45f,
+            listOf(T("L", -15f, -40f), T("N", 0f, -40f), T("Load", 15f, -40f), T("A1", -30f, 0f), T("A2", 30f, 0f)), noOpen(), hidden = true))
+        r.register(ComponentDefinition("cap_run", "خازن راه‌انداز", TERMINALS, "C", 30f, 40f,
+            listOf(T("1", -10f, 35f), T("2", 10f, 35f)), noOpen(), hidden = true))
         // ================= Contactor / contacts =================
         r.register(coilLike("coil", "بوبین کنتاکتور", CONTACTORS, "K", emptyList(), caption = "K",
             props = mapOf("coilVoltage" to "220V AC"), ty = 37.5f, hh = 54f))

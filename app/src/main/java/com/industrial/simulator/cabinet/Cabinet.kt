@@ -36,7 +36,11 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
     SW2("کلید دوپل", 64, 76, "0,0,100,100", "L:35,8 1:50,8 2:66,8"),
     SW3("کلید تبدیل", 64, 74, "0,0,100,100", "L:32,8 1:50,8 2:67,8"),
     SWX("کلید صلیبی", 66, 76, "0,0,100,100", "L1a:26,9 L1b:41,9 L2a:57,9 L2b:74,9"),
-    BULB("لامپ و سرپیچ", 70, 79, "0,0,100,100", "x1:10,34 x2:89,34");
+    BULB("لامپ و سرپیچ", 70, 79, "0,0,100,100", "x1:10,34 x2:89,34"),
+    /** Photocell (dusk switch): L, N and the switched load output. */
+    PHOTO("فتوسل", 48, 70, "0,0,100,100", "L:32,70 N:51,70 Load:70,70"),
+    /** Motor-run capacitor for single-phase operation of a three-phase motor. */
+    CAP("خازن راه‌انداز", 48, 78, "0,0,100,100", "a:35,93 b:58,93");
 
     val isDevice get() = this in listOf(MCB1, MCB3, CONTACTOR, TIMER, TERMINAL, RCD, PHASEREL)
     val isDoor get() = this == LAMP || this == VOLT || this == SELECTOR
@@ -343,7 +347,8 @@ data class Cabinet(
             val tags = net[find("${l.a}:${l.at}")].orEmpty()
             // neutral and earth colours are fixed; the user may repaint phase and control wires
             listOf("pe", "blue").firstOrNull { it in tags } ?: l.color
-                ?: listOf("brown", "black", "grey").firstOrNull { it in tags } ?: "red"
+                ?: listOf("brown", "black", "grey").firstOrNull { it in tags }
+                ?: (if (item(l.a)?.kind == Kind.AUX || item(l.b)?.kind == Kind.AUX) "orange" else "red")
         }
     }
 }
