@@ -25,7 +25,9 @@ fun Cabinet.route(a: Int, at: String, b: Int, bt: String, relaxed: Boolean = fal
             ((d.kind == Kind.CONTACTOR && name in listOf("A2", "14") && items.any { it.kind == Kind.THERMAL && it.host == d.id }) ||
                 (d.kind == Kind.AUX && lower))
         val sideX = if (!beside) null else if (pin.x < host!!.x + host.w / 2f) host.x - 4f else host.x + host.w + 4f
-        val lane = if (d.kind == Kind.AUX && beside) d.y + d.h + 3f + 3f * (names(d).indexOf(name) % 4) else null
+        // just under the terminal row of the block (above the contactor's lower power screws); the outer screw takes the
+        // upper lane so wires of neighbouring screws never cross
+        val lane = if (d.kind == Kind.AUX && beside) pin.y + 4.5f + 2.2f * (if (name in listOf("14", "42")) 0 else 1) else null
         // the upper screws of an auxiliary block pass through the black gaps between L1/L2 and L2/L3 of the contactor,
         // so the power screws stay free
         val upperAux = d.kind == Kind.AUX && !d.vertical && !d.flipped && host?.kind == Kind.CONTACTOR && !lower && name in listOf("13", "21", "33", "41")

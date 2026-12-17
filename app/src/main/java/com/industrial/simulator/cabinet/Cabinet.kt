@@ -40,7 +40,8 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
     /** Photocell (dusk switch): L, N and the switched load output. */
     PHOTO("فتوسل", 48, 70, "0,0,100,100", "L:32,70 N:51,70 Load:70,70"),
     /** Motor-run capacitor for single-phase operation of a three-phase motor. */
-    CAP("خازن راه‌انداز", 48, 78, "0,0,100,100", "a:35,93 b:58,93");
+    CAP("خازن", 96, 156, "0,0,100,100", "a:35,93 b:58,93"),
+    MOTOR1("موتور تک‌فاز", 200, 240, "0,0,300,360", "U1:125,22 U2:182,15");
 
     val isDevice get() = this in listOf(MCB1, MCB3, CONTACTOR, TIMER, TERMINAL, RCD, PHASEREL)
     val isDoor get() = this == LAMP || this == VOLT || this == SELECTOR
@@ -60,6 +61,9 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
 }
 
 @Serializable
+/** Both motors stand outside the enclosure (or on the bench top) and slide instead of mounting on a rail. */
+val Kind.isMotor get() = this == Kind.MOTOR || this == Kind.MOTOR1
+
 data class Item(
     val id: Int, val kind: Kind, val x: Int, val y: Int, val length: Int = kind.w, val vertical: Boolean = false,
     val rail: Int? = null, val flipped: Boolean = false, val host: Int? = null,
@@ -78,7 +82,7 @@ data class Item(
     /** Cable only: extra quarter turns. */
     val turn: Int = 0,
 ) {
-    val f get() = if (slim && kind == Kind.MOTOR) 0.5f else 1f
+    val f get() = if (slim && kind.isMotor) 0.5f else 1f
     private val thick get() = if (kind == Kind.DUCT && slim) 25 else (kind.h * f).toInt()
     private val span get() = if (kind == Kind.RAIL || kind == Kind.DUCT) length else (kind.w * f).toInt()
     val w get() = if (vertical) thick else span
@@ -116,9 +120,9 @@ data class Cabinet(
 
     fun paint(l: Link, color: String) = copy(wires = wires.map { if (it == l) it.copy(color = color) else it })
 
-    private val solid get() = items.filter { it.kind != Kind.RAIL && it.kind != Kind.GLAND && it.kind != Kind.AUX && it.kind != Kind.MOTOR && !it.kind.isDoor }
+    private val solid get() = items.filter { it.kind != Kind.RAIL && it.kind != Kind.GLAND && it.kind != Kind.AUX && !it.kind.isMotor && !it.kind.isDoor }
 
-    fun outside() = items.filter { it.kind != Kind.GLAND && it.kind != Kind.MOTOR && !it.kind.isDoor && (it.x < panelOf(it) * step || it.y < 0 || it.x + it.w > panelOf(it) * step + width || it.y + it.h > height) }.map { it.id }.toSet()
+    fun outside() = items.filter { it.kind != Kind.GLAND && !it.kind.isMotor && !it.kind.isDoor && (it.x < panelOf(it) * step || it.y < 0 || it.x + it.w > panelOf(it) * step + width || it.y + it.h > height) }.map { it.id }.toSet()
 
     fun conflicts(): Set<Int> {
         val bad = mutableSetOf<Int>()
@@ -231,7 +235,7 @@ data class Cabinet(
         }
         if (kind == Kind.GLAND) return copy(items = items + Item(id, kind, left + 60 + 40 * (n % 7), height - 40, cable = 1))
         // the motor stands on the floor beside the enclosure, or on the bench top
-        if (kind == Kind.MOTOR) return copy(items = items + Item(id, kind,
+        if (kind.isMotor) return copy(items = items + Item(id, kind,
             if (bench) left + 60 + 120 * n else -260 - 250 * n,
             if (bench) height + 50 - 118 else (height * 1.1f).toInt() + 20 - 236, slim = bench))
         // lamps and meters start on the inner face of the open door
@@ -241,7 +245,20 @@ data class Cabinet(
         }
         if (!kind.isDevice) {
             val one = Item(id, kind, left + 30, 40, minOf(kind.w, width - 60))
-            val spot = if (kind == Kind.RAIL || kind == Kind.DUCT) null else freeSpot(one, left + 20, left + width - one.w - 20, 20, height - one.h - 10)
+            val xMin = left + 20; val xMax = left + width - one.w - 20
+            val centre = left + (width - one.w) / 2
+            val xs = (xMin..maxOf(xMin, xMax) step 10).toList()
+            val spot = when {
+                kind == Kind.RAIL || kind == Kind.DUCT -> null
+                // lamps fill the top of the work area from the middle outwards, nearest free place first
+                bench && kind == Kind.BULB -> freeSpotIn(one, xs.sortedWith(compareBy({ kotlin.math.abs(it - centre) }, { it })), 20, height - one.h - 10)
+                // the photocell goes to the top, to the right of the lamps
+                bench && kind == Kind.PHOTO -> {
+                    val from = (items.filter { it.kind == Kind.BULB }.maxOfOrNull { it.x + it.w } ?: centre) + 10
+                    freeSpotIn(one, xs.filter { it >= from } + xs.filter { it < from }.sortedDescending(), 20, height - one.h - 10)
+                }
+                else -> freeSpot(one, xMin, xMax, 20, height - one.h - 10)
+            }
             return copy(items = items + (if (spot != null) one.copy(x = spot.first, y = spot.second)
                 else one.copy(y = 40 + 120 * items.count { it.kind == kind && panelOf(it) == panel })))
         }
@@ -255,9 +272,20 @@ data class Cabinet(
         return this
     }
 
+    /** Like [freeSpot], but tries the given columns in the given order on every row. */
+    private fun freeSpotIn(n: Item, xs: List<Int>, y0: Int, y1: Int): Pair<Int, Int>? {
+        val others = items.filter { it.kind != Kind.DUCT && !it.kind.isAccessory && it.kind != Kind.GLAND && !it.kind.isMotor && it.kind.isDoor == n.kind.isDoor }
+        var y = y0
+        while (y <= y1) {
+            for (x in xs) if (others.none { n.copy(x = x, y = y).near(it, 6) }) return x to y
+            y += 10
+        }
+        return null
+    }
+
     /** First free place (scanning rows, then columns) where a new part does not touch any other part. */
     private fun freeSpot(n: Item, x0: Int, x1: Int, y0: Int, y1: Int): Pair<Int, Int>? {
-        val others = items.filter { it.kind != Kind.DUCT && !it.kind.isAccessory && it.kind != Kind.GLAND && it.kind != Kind.MOTOR && it.kind.isDoor == n.kind.isDoor }
+        val others = items.filter { it.kind != Kind.DUCT && !it.kind.isAccessory && it.kind != Kind.GLAND && !it.kind.isMotor && it.kind.isDoor == n.kind.isDoor }
         var y = y0
         while (y <= y1) {
             var x = x0
@@ -274,8 +302,8 @@ data class Cabinet(
         val i = item(id) ?: return this
         if (i.kind.isAccessory) return copy(items = items.map { if (it.id == id) it.copy(x = x, y = y, host = null) else it })
         // on the bench the motor only slides left and right along the wooden top and keeps its size
-        if (i.kind == Kind.MOTOR && bench) return replace(i.copy(x = x.coerceIn(0, maxOf(0, width * panels - i.w)), y = i.y))
-        if (!i.kind.isDevice) return replace(i.copy(x = x, y = y, slim = if (i.kind == Kind.MOTOR) i.slim else i.kind == Kind.DUCT && onDoor(x + i.w / 2f)))
+        if (i.kind.isMotor && bench) return replace(i.copy(x = x.coerceIn(0, maxOf(0, width * panels - i.w)), y = i.y))
+        if (!i.kind.isDevice) return replace(i.copy(x = x, y = y, slim = if (i.kind.isMotor) i.slim else i.kind == Kind.DUCT && onDoor(x + i.w / 2f)))
         val cx = x + i.w / 2
         val cy = y + i.h / 2
         val r = items.firstOrNull {
