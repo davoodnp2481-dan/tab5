@@ -161,6 +161,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     }
     var sel by remember { mutableStateOf<Int?>(null) }
     var wireFrom by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var picked by remember { mutableStateOf<Link?>(null) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var view by remember { mutableStateOf(IntSize.Zero) }
@@ -222,7 +223,6 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             delay(100)
         }
     }
-    var picked by remember { mutableStateOf<Link?>(null) }
     var settings by remember { mutableStateOf(false) }
     // ---- feed the teacher (read-only: it never changes the cabinet) ----
     val tParts = remember(cab) { cab.toTeacherParts() }
