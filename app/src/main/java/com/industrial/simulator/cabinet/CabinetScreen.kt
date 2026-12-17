@@ -340,7 +340,25 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
         // wire routes are computed off the main thread so that dragging parts never waits for the router
         var pathsCache by remember { mutableStateOf(cab to cab.layout()) }
         LaunchedEffect(cab) { val r = withContext(Dispatchers.Default) { cab.layout() }; pathsCache = cab to r }
-        val paths = if (pathsCache.first === cab || pathsCache.second.size == cab.allWires().size) pathsCache.second else cab.layout()
+        val paths = if (pathsCache.first === cab) pathsCache.second
+        else if (pathsCache.second.size == cab.allWires().size) {
+            // until the router has finished, the old routes follow the moved parts at once: each end of a wire shifts with its part
+            val old = pathsCache.first
+            val shift = HashMap<Int, P>()
+            for (it in cab.items) { val o = old.item(it.id) ?: continue; if (o.x != it.x || o.y != it.y) shift[it.id] = P((it.x - o.x).toFloat(), (it.y - o.y).toFloat()) }
+            if (shift.isEmpty()) pathsCache.second else cab.allWires().mapIndexed { n, l ->
+                val pts = pathsCache.second[n]
+                val da = shift[l.a]; val db = shift[l.b]
+                if (pts == null || pts.size < 2 || (da == null && db == null)) pts
+                else pts.mapIndexed { k, p ->
+                    when (k) {
+                        0 -> if (da != null) P(p.x + da.x, p.y + da.y) else p
+                        pts.lastIndex -> if (db != null) P(p.x + db.x, p.y + db.y) else p
+                        else -> if (da != null && db != null && da == db) P(p.x + da.x, p.y + da.y) else p
+                    }
+                }
+            }
+        } else cab.layout()
         if (wireFrom != null) Text(
             "ترمینال ${wireFrom?.second}: ترمینال مقصد را لمس کنید",
             Modifier.padding(horizontal = 12.dp), fontSize = 13.sp,
