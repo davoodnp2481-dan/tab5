@@ -41,12 +41,14 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
     PHOTO("فتوسل", 62, 70, "0,0,100,100", "L:35,69 N:49,69 Load:64,69"),
     /** Motor-run capacitor for single-phase operation of a three-phase motor. */
     CAP("خازن", 96, 156, "0,0,100,100", "a:35,93 b:58,93"),
-    MOTOR1("موتور تک‌فاز", 200, 240, "0,0,300,360", "U1:125,22 U2:182,15");
+    MOTOR1("موتور تک‌فاز", 200, 240, "0,0,300,360", "U1:125,22 U2:182,15"),
+    /** Door-bell push: a wall key that only stays closed while it is held. */
+    BELL("کلید زنگ", 60, 74, "0,0,100,100", "a:37,9 b:62,9");
 
     val isDevice get() = this in listOf(MCB1, MCB3, CONTACTOR, TIMER, TERMINAL, RCD, PHASEREL)
     val isDoor get() = this == LAMP || this == VOLT || this == SELECTOR
     /** Wall switches (touch toggles them). */
-    val isWallSwitch get() = this == SW1 || this == SW2 || this == SW3 || this == SWX
+    val isWallSwitch get() = this == SW1 || this == SW2 || this == SW3 || this == SWX || this == BELL
     val isAccessory get() = this == AUX || this == THERMAL
 
     /** Terminal name to position as a fraction of the footprint. */

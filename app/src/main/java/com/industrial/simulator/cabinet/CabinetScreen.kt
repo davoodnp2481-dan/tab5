@@ -64,6 +64,11 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -180,6 +185,29 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             delay(16)
         }
     }
+    // undo / redo of every change to the board; quick successive changes (a drag) count as one step
+    val undoStack = remember { mutableStateListOf<Cabinet>() }
+    val redoStack = remember { mutableStateListOf<Cabinet>() }
+    var committed by remember { mutableStateOf(cab) }
+    LaunchedEffect(cab) {
+        if (cab == committed) return@LaunchedEffect
+        delay(350)
+        undoStack.add(committed); if (undoStack.size > 60) undoStack.removeAt(0)
+        redoStack.clear(); committed = cab
+    }
+    fun undo() {
+        if (cab != committed) { undoStack.add(committed); committed = cab }
+        if (undoStack.isEmpty()) return
+        redoStack.add(cab)
+        val p = undoStack.removeAt(undoStack.lastIndex)
+        committed = p; cab = p; sel = null; picked = null; wireFrom = null
+    }
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.add(cab)
+        val n = redoStack.removeAt(redoStack.lastIndex)
+        committed = n; cab = n; sel = null; picked = null; wireFrom = null
+    }
     // the voltmeter steps through its six measurements once a second
     LaunchedEffect(live) { while (live) { delay(1000); voltTick++ } }
     LaunchedEffect(live) {
@@ -288,7 +316,6 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F5F8))) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ settings = true }) { Text("تنظیمات") }
             if (lesson != null) {
                 TextButton({
                     live = false
@@ -309,9 +336,11 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     }
                 }) { Text("عیب‌یابی") }
             }
-            TextButton({ zoom = 1f; pan = Offset.Zero }) { Text("نمای کامل") }
         }
-        val paths = remember(cab) { cab.layout() }
+        // wire routes are computed off the main thread so that dragging parts never waits for the router
+        var pathsCache by remember { mutableStateOf(cab to cab.layout()) }
+        LaunchedEffect(cab) { val r = withContext(Dispatchers.Default) { cab.layout() }; pathsCache = cab to r }
+        val paths = if (pathsCache.first === cab || pathsCache.second.size == cab.allWires().size) pathsCache.second else cab.layout()
         if (wireFrom != null) Text(
             "ترمینال ${wireFrom?.second}: ترمینال مقصد را لمس کنید",
             Modifier.padding(horizontal = 12.dp), fontSize = 13.sp,
@@ -320,7 +349,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             result?.faults?.firstOrNull()?.message ?: "شبیه‌سازی: شستی را نگه دارید؛ کلید یا بی‌متال را لمس کنید",
             Modifier.padding(horizontal = 12.dp), fontSize = 13.sp,
         )
-        Surface(color = if (live) Color(0xFF2E7D32) else Color(0xFF455A64), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = if (live) Color(0xFF2E7D32) else Color(0xFF1A2A5E), modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 fun buzz() = haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 @Composable
@@ -341,7 +370,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             "حفاظت" to listOf(Kind.MCB1, Kind.MCB3, Kind.RCD, Kind.MCCB, Kind.THERMAL),
             "فرمان و قدرت" to listOf(Kind.CONTACTOR, Kind.AUX, Kind.TIMER, Kind.PHASEREL, Kind.START, Kind.STOP),
             if (bench) "جعبه‌های میز کار" to listOf(Kind.BLAMP, Kind.BSS, Kind.BSTART, Kind.BSTOP) else "روی درب تابلو" to listOf(Kind.LAMP, Kind.VOLT, Kind.SELECTOR),
-            if (bench) "کلید و لامپ ساختمانی" to listOf(Kind.SW1, Kind.SW2, Kind.SW3, Kind.SWX, Kind.BULB) else null,
+            if (bench) "کلید و لامپ ساختمانی" to listOf(Kind.SW1, Kind.BELL, Kind.SW2, Kind.SW3, Kind.SWX, Kind.BULB) else null,
             "اتصالات و منبع" to listOf(Kind.TERMINAL, Kind.NBAR, Kind.EBAR, Kind.GLAND),
             "بار و ابزار" to listOf(Kind.MOTOR, Kind.MOTOR1, Kind.CAP, Kind.PHOTO),
         )
@@ -442,7 +471,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 touch = target.id to Offset((k + (if (kind == Kind.BSS) (if (stop) 0.3f else 0.7f) else 0.5f)) / 4f, 0.52f)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
-                            if (kind == Kind.START || kind == Kind.STOP) pressed = pressed + key
+                            if (kind == Kind.START || kind == Kind.STOP || kind == Kind.BELL) pressed = pressed + key
                             if (kind == Kind.THERMAL && target != null) {
                                 val m = toMm(down.position)
                                 val fx = (m.x - target.x) / target.w
@@ -460,7 +489,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 latched = if (k in latched) latched - k else latched + k
                                 CabSound.play(if (kind == Kind.SELECTOR) CabSfx.SWITCH else CabSfx.SWITCH)
                             }
-                            if (kind == Kind.START || kind == Kind.STOP) CabSound.play(CabSfx.BUTTON)
+                            if (kind == Kind.START || kind == Kind.STOP || kind == Kind.BELL) CabSound.play(CabSfx.BUTTON)
                             if (kind == Kind.MCB1 || kind == Kind.MCB3 || kind == Kind.MCCB || kind == Kind.RCD) {
                                 CabSound.play(CabSfx.MCB)
                                 val both = setOf(key, "${key}n")
@@ -649,7 +678,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 drawImage(other, IntOffset(0, (y0 * other.height).toInt()), IntSize(other.width, ((y1 - y0) * other.height).toInt()),
                                     IntOffset(at.x.toInt(), (at.y + y0 * sz.height).toInt()), IntSize(sz.width.toInt(), ((y1 - y0) * sz.height).toInt()), alpha = off)
                             } else if (i.kind == Kind.PHASEREL || i.kind == Kind.BULB || i.kind.isWallSwitch) {
-                                val nm = when (i.kind) { Kind.PHASEREL -> "relay"; Kind.BULB -> "bulb"; Kind.SW1 -> "swa"; Kind.SW2 -> "swb"; Kind.SW3 -> "swc"; else -> "swd" }
+                                val nm = when (i.kind) { Kind.PHASEREL -> "relay"; Kind.BULB -> "bulb"; Kind.SW1, Kind.BELL -> "swa"; Kind.SW2 -> "swb"; Kind.SW3 -> "swc"; else -> "swd" }
                                 val ox = at.x; val oy = at.y; val sw = sz.width; val sh = sz.height
                                 drawImage(extra.getValue(nm), dstOffset = IntOffset(ox.toInt(), oy.toInt()), dstSize = IntSize(sw.toInt(), sh.toInt()))
                                 val lit = live && result?.coilsOn?.contains("${i.id}") == true
@@ -681,7 +710,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                     // the rocker keys tilt: the pressed half darkens, the raised half brightens; the orange pilot glows when closed
                                     val keys = if (i.kind == Kind.SW2) listOf("${i.id}a" to (0.17f to 0.495f), "${i.id}b" to (0.505f to 0.84f)) else listOf("${i.id}" to (0.16f to 0.84f))
                                     for ((k, xs) in keys) {
-                                        val on = k in latched
+                                        val on = if (i.kind == Kind.BELL) "${i.id}" in pressed else k in latched   // the bell push springs back when released
                                         val rx = ox + sw * xs.first; val rw = sw * (xs.second - xs.first)
                                         val ry = oy + sh * 0.33f; val rh = sh * 0.52f
                                         val top = if (on) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.22f)
@@ -690,6 +719,20 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                         drawRect(bot, Offset(rx, ry + rh / 2), Size(rw, rh / 2))
                                         drawRect(Color.Black.copy(alpha = 0.35f), Offset(rx, ry + rh / 2 - 1.5f), Size(rw, 3f))
                                         if (on) drawCircle(Color(0xFFFFB300).copy(alpha = 0.8f), rw * 0.12f, Offset(rx + rw / 2, oy + sh * 0.745f))
+                                        if (i.kind == Kind.BELL) {
+                                            // bell symbol on the key
+                                            val bc = Offset(rx + rw / 2, ry + rh * 0.5f); val br = rw * 0.2f
+                                            val bell = androidx.compose.ui.graphics.Path().apply {
+                                                moveTo(bc.x - br * 1.25f, bc.y + br * 0.75f)
+                                                lineTo(bc.x - br * 0.95f, bc.y + br * 0.5f)
+                                                cubicTo(bc.x - br * 0.95f, bc.y - br * 0.2f, bc.x - br * 0.9f, bc.y - br * 1.3f, bc.x, bc.y - br * 1.3f)
+                                                cubicTo(bc.x + br * 0.9f, bc.y - br * 1.3f, bc.x + br * 0.95f, bc.y - br * 0.2f, bc.x + br * 0.95f, bc.y + br * 0.5f)
+                                                lineTo(bc.x + br * 1.25f, bc.y + br * 0.75f); close()
+                                            }
+                                            drawPath(bell, Color(0xFF263238))
+                                            drawCircle(Color(0xFF263238), br * 0.3f, Offset(bc.x, bc.y + br * 1.05f))
+                                            drawCircle(Color(0xFF263238), br * 0.16f, Offset(bc.x, bc.y - br * 1.45f))
+                                        }
                                     }
                                 }
                             } else if (i.kind == Kind.MCCB || i.kind == Kind.RCD) {
@@ -949,7 +992,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     color = Color(0xF2FFFFFF),
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().background(Color(0xFF455A64)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().background(Color(0xFF1A2A5E)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("قطعات", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("✕", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { library = false }.padding(4.dp))
                         }
@@ -983,7 +1026,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                 if (!capturing) {
                     val dens = context.resources.displayMetrics.density
                     Box(
-                        Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 108.dp).size(48.dp, 64.dp)
+                        Modifier.align(Alignment.TopEnd).padding(end = if (library) 142.dp else 10.dp, top = 8.dp).size(48.dp, 64.dp)
                             .onGloballyPositioned { c -> dockBox = c.positionInWindow() - (canvasBounds?.topLeft ?: Offset.Zero) }
                             .pointerInput(Unit) {
                                 awaitEachGesture {
@@ -1037,11 +1080,11 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                 }
             }
         }
-        Surface(color = Color(0xFF37474F), shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        Surface(color = Color(0xFF1A2A5E), shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 @Composable
                 fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, click: () -> Unit) {
-                    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) Color(0x33FFFFFF) else Color.Transparent).clickable { click() }.padding(horizontal = 18.dp, vertical = 4.dp),
+                    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) Color(0x33FFFFFF) else Color.Transparent).clickable { click() }.padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(icon, label, tint = Color.White)
                         Text(label, color = Color.White, fontSize = 11.sp)
@@ -1058,6 +1101,10 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     }
                 }
                 tool(Icons.Filled.Save, "ذخیره") { savesOpen = true }
+                Box(Modifier.alpha(if (undoStack.isNotEmpty() || cab != committed) 1f else 0.4f)) { tool(Icons.Filled.Undo, "واگرد") { undo() } }
+                Box(Modifier.alpha(if (redoStack.isNotEmpty()) 1f else 0.4f)) { tool(Icons.Filled.Redo, "تکرار") { redo() } }
+                tool(Icons.Filled.Fullscreen, "نمای کامل") { zoom = 1f; pan = Offset.Zero }
+                tool(Icons.Filled.Settings, "تنظیمات") { settings = true }
                 tool(Icons.Filled.PhotoCamera, "عکس") {
                     sel = null; picked = null; wireFrom = null; capturing = true
                 }
@@ -1310,7 +1357,7 @@ private val lampColors = listOf(Color(0xFFFF1744), Color(0xFF00E676), Color(0xFF
 private fun recolor(c: Color) = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(c.red, 0f, 0f, 0f, 0f, c.green, 0f, 0f, 0f, 0f, c.blue, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
 
 private fun thumbnail(k: Kind) = when (k) {
-    Kind.RAIL -> "cab_rail"; Kind.DUCT -> "cab_duct"; Kind.MCB1 -> "cab_mcb1on"; Kind.MCB3 -> "cab_mcb3on"; Kind.PHASEREL -> "cab_relay"; Kind.SELECTOR -> "cab_self"; Kind.SW1 -> "cab_swa"; Kind.SW2 -> "cab_swb"; Kind.SW3 -> "cab_swc"; Kind.SWX -> "cab_swd"; Kind.BULB -> "cab_bulb"; Kind.RCD -> "cab_rcdon"
+    Kind.RAIL -> "cab_rail"; Kind.DUCT -> "cab_duct"; Kind.MCB1 -> "cab_mcb1on"; Kind.MCB3 -> "cab_mcb3on"; Kind.PHASEREL -> "cab_relay"; Kind.SELECTOR -> "cab_self"; Kind.SW1, Kind.BELL -> "cab_swa"; Kind.SW2 -> "cab_swb"; Kind.SW3 -> "cab_swc"; Kind.SWX -> "cab_swd"; Kind.BULB -> "cab_bulb"; Kind.RCD -> "cab_rcdon"
     Kind.MCCB -> "cab_mccbon"; Kind.THERMAL -> "cab_thermal"; Kind.CONTACTOR -> "cab_contactor"; Kind.AUX -> "cab_aux"; Kind.TIMER -> "cab_timer2"; Kind.MOTOR -> "motor_3ph"; Kind.MOTOR1 -> "motor_1ph"; Kind.PROBE -> "cab_tester"; Kind.CAP -> "cab_cap"; Kind.PHOTO -> "cab_photo"; Kind.BLAMP -> "cab_bxlamp"; Kind.BSS -> "cab_bxss"; Kind.BSTART -> "cab_bxstart"; Kind.BSTOP -> "cab_bxstop"
     Kind.START -> "pic_pb_start"; Kind.STOP -> "pic_pb_stop"; Kind.LAMP -> "cab_lampf1"; Kind.VOLT -> "cab_voltf"; Kind.TERMINAL -> "cab_term"
     Kind.NBAR -> "cab_nbar"; Kind.EBAR -> "cab_ebar"; Kind.GLAND -> "cab_cable3"; else -> "cab_contactor"

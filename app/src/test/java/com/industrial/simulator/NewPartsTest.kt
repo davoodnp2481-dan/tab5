@@ -112,6 +112,13 @@ class NewPartsTest {
         assertEquals(0, run(cab(false), emptySet()).motorDir["2"] ?: 0)
     }
 
+    @Test fun bellPushIsClosedOnlyWhileHeld() {
+        val c = bench(Kind.BELL to 0, Kind.BULB to 0).connect(1, "L1", 2, "a").connect(2, "b", 3, "x1").connect(3, "x2", 1, "N")
+        fun go(pressed: Set<String>) = SimulationEngine.step(c.toProject(), pressed, emptySet(), emptyMap(), emptySet(), null, 1f)
+        assertFalse("released", "3" in go(emptySet()).coilsOn)
+        assertTrue("held", "3" in go(setOf("2")).coilsOn)
+    }
+
     @Test fun benchWiresAvoidPartsAndRails() {
         val c = Cabinet(bench = true, items = listOf(
             Item(1, Kind.RAIL, 20, 100, length = 300), Item(2, Kind.MCB1, 40, 70, rail = 1), Item(3, Kind.MCB1, 120, 70, rail = 1),

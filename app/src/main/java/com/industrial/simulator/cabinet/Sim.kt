@@ -97,6 +97,7 @@ private fun Cabinet.resolveEnd(id: Int, n: String, stopped: Set<Int>, mk: (Strin
         // the three-phase voltmeter is an ideal meter: its terminals only expose the voltage to the display
         Kind.VOLT -> TerminalRef(comp("$id$n", "V$id", "terminal"), "1")
         Kind.SELECTOR -> TerminalRef(comp("$id", "S$id", "selector"), if (n == "x1") "13" else "14")
+        Kind.BELL -> TerminalRef(comp("$id", "S$id", "pb_no"), if (n == "a") "13" else "14")
         Kind.SW1 -> TerminalRef(comp("$id", "S$id", "selector"), if (n == "a") "13" else "14")
         Kind.SW2 -> TerminalRef(comp("$id", "S$id", "sw_double"), n)
         Kind.SW3 -> TerminalRef(comp("$id", "S$id", "sw_two_way"), n)
