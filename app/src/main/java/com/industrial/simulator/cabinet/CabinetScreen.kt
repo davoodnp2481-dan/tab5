@@ -166,6 +166,20 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     var stopped by remember { mutableStateOf(emptySet<Int>()) }
     var level by remember { mutableStateOf(0) }
     var result by remember { mutableStateOf<SimResult?>(null) }
+    // how far the cloth has dropped over each photocell (0 = open, 1 = covered)
+    val cloth = remember { mutableStateMapOf<Int, Float>() }
+    LaunchedEffect(latched, cab) {
+        while (true) {
+            var moving = false
+            cab.items.filter { it.kind == Kind.PHOTO }.forEach {
+                val t = if ("${it.id}" in latched) 1f else 0f
+                val c = cloth[it.id] ?: 0f
+                if (c != t) { cloth[it.id] = if (t > c) minOf(t, c + 0.06f) else maxOf(t, c - 0.06f); moving = true }
+            }
+            if (!moving) break
+            delay(16)
+        }
+    }
     // the voltmeter steps through its six measurements once a second
     LaunchedEffect(live) { while (live) { delay(1000); voltTick++ } }
     LaunchedEffect(live) {
@@ -222,7 +236,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     val railImg = ImageBitmap.imageResource(R.drawable.cab_rail)
     val ductImg = ImageBitmap.imageResource(R.drawable.cab_duct)
     val pictures = remember { listOf("contactor", "aux", "thermal", "ebar", "nbar", "term", "gland", "cable1", "cable3", "copper",
-        "bxlamp", "bxss", "bxstart", "bxstop", "timer2", "tester", "cap", "photo", "motor", "motor1", "start", "stop", "w_red", "w_brown", "w_black", "w_grey", "w_blue", "w_pe").associateWith {
+        "bxlamp", "bxss", "bxstart", "bxstop", "timer2", "tester", "cap", "photo", "photocloth", "motor", "motor1", "start", "stop", "w_red", "w_brown", "w_black", "w_grey", "w_blue", "w_pe").associateWith {
         ImageBitmap.imageResource(context.resources, when (it) { "motor" -> R.drawable.motor_3ph; "motor1" -> R.drawable.motor_1ph; "start" -> R.drawable.pic_pb_start; "stop" -> R.drawable.pic_pb_stop; else -> context.resources.getIdentifier("cab_$it", "drawable", context.packageName) })
     } }
 
@@ -690,11 +704,15 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                     IntOffset((at.x + q[0] * sz.width).toInt(), (at.y + q[1] * sz.height).toInt()), IntSize((q[2] * sz.width).toInt(), (q[3] * sz.height).toInt()), alpha = off)
                             } else if (i.kind == Kind.PHOTO || i.kind == Kind.CAP) {
                                 drawImage(pictures.getValue(if (i.kind == Kind.PHOTO) "photo" else "cap"), dstOffset = IntOffset(at.x.toInt(), at.y.toInt()), dstSize = IntSize(sz.width.toInt(), sz.height.toInt()))
-                                if (i.kind == Kind.PHOTO && live) {
-                                    val dome = Offset(at.x + sz.width * 0.5f, at.y + sz.height * 0.2f)
-                                    // tap the photocell to cover it (night): the dome darkens and, once supplied, the output switches
-                                    if ("${i.id}" in latched) drawCircle(Color.Black.copy(alpha = 0.5f), sz.width * 0.4f, dome)
-                                    if (result?.coilsOn?.contains("${i.id}") == true) drawCircle(Color(0xFF00E676).copy(alpha = 0.45f), sz.width * 0.12f, Offset(at.x + sz.width * 0.7f, at.y + sz.height * 0.7f))
+                                if (i.kind == Kind.PHOTO) {
+                                    // tapping covers the sensor: a cloth drops over it (night) and lifts again on the next tap
+                                    val p = cloth[i.id] ?: 0f
+                                    if (p > 0f) {
+                                        val ease = 1f - (1f - p) * (1f - p)
+                                        drawImage(pictures.getValue("photocloth"), dstOffset = IntOffset(at.x.toInt(), (at.y - (1f - ease) * sz.height * 0.45f).toInt()),
+                                            dstSize = IntSize(sz.width.toInt(), sz.height.toInt()), alpha = (ease * 2f).coerceIn(0f, 1f))
+                                    }
+                                    if (live && result?.coilsOn?.contains("${i.id}") == true) drawCircle(Color(0xFF00E676).copy(alpha = 0.45f), sz.width * 0.1f, Offset(at.x + sz.width * 0.64f, at.y + sz.height * 0.69f))
                                 }
                             } else if (i.kind == Kind.TERMINAL && i.tint > 0) {
                                 val c = terminalColors[i.tint]

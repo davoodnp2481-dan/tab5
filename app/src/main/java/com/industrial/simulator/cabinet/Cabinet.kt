@@ -38,7 +38,7 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
     SWX("کلید صلیبی", 66, 76, "0,0,100,100", "L1a:26,9 L1b:41,9 L2a:57,9 L2b:74,9"),
     BULB("لامپ و سرپیچ", 70, 79, "0,0,100,100", "x1:10,34 x2:89,34"),
     /** Photocell (dusk switch): L, N and the switched load output. */
-    PHOTO("فتوسل", 48, 70, "0,0,100,100", "L:32,70 N:51,70 Load:70,70"),
+    PHOTO("فتوسل", 62, 70, "0,0,100,100", "L:35,69 N:49,69 Load:64,69"),
     /** Motor-run capacitor for single-phase operation of a three-phase motor. */
     CAP("خازن", 96, 156, "0,0,100,100", "a:35,93 b:58,93"),
     MOTOR1("موتور تک‌فاز", 200, 240, "0,0,300,360", "U1:125,22 U2:182,15");
@@ -60,10 +60,10 @@ enum class Kind(val title: String, val w: Int, val h: Int, private val px: Strin
     }
 }
 
-@Serializable
 /** Both motors stand outside the enclosure (or on the bench top) and slide instead of mounting on a rail. */
 val Kind.isMotor get() = this == Kind.MOTOR || this == Kind.MOTOR1
 
+@Serializable
 data class Item(
     val id: Int, val kind: Kind, val x: Int, val y: Int, val length: Int = kind.w, val vertical: Boolean = false,
     val rail: Int? = null, val flipped: Boolean = false, val host: Int? = null,
