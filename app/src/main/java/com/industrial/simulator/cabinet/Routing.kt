@@ -21,19 +21,25 @@ fun Cabinet.route(a: Int, at: String, b: Int, bt: String, relaxed: Boolean = fal
         // contactor first, so the wire stays visible next to the bimetal instead of vanishing under it
         val host = if (d.kind == Kind.AUX) item(d.host) else d
         val lower = pin.y > d.y + d.h / 2f
+        val thermal = host != null && items.any { it.kind == Kind.THERMAL && it.host == host.id }
         val beside = !d.vertical && !d.flipped && host != null && host.kind == Kind.CONTACTOR && !host.vertical &&
-            ((d.kind == Kind.CONTACTOR && name in listOf("A2", "14") && items.any { it.kind == Kind.THERMAL && it.host == d.id }) ||
-                (d.kind == Kind.AUX && lower))
+            ((d.kind == Kind.CONTACTOR && name in listOf("A2", "14") && thermal) || (d.kind == Kind.AUX && lower && thermal))
         val sideX = if (!beside) null else if (pin.x < host!!.x + host.w / 2f) host.x - 4f else host.x + host.w + 4f
         // just under the terminal row of the block (above the contactor's lower power screws); the outer screw takes the
         // upper lane so wires of neighbouring screws never cross
-        val lane = if (d.kind == Kind.AUX && beside) pin.y + 4.5f + 2.2f * (if (name in listOf("14", "42")) 0 else 1) else null
+        val lane: Float? = null
         // the upper screws of an auxiliary block pass through the black gaps between L1/L2 and L2/L3 of the contactor,
         // so the power screws stay free
         val upperAux = d.kind == Kind.AUX && !d.vertical && !d.flipped && host?.kind == Kind.CONTACTOR && !lower && name in listOf("13", "21", "33", "41")
-        val gapX = if (!upperAux) null else host!!.x + host.w * (if (name == "13" || name == "21") 0.36f else 0.64f) + (if (name == "13" || name == "33") -1.6f else 1.6f)
-        val gapLane = if (gapX == null) null else pin.y - 5f - 1.5f * (if (name == "13" || name == "33") 0 else 1)
-        val t = gapX ?: sideX ?: if (d.vertical) pin.y else pin.x
+        // the lower screws use the gaps between the lower power screws too: straight down to the duct when there is no
+        // bimetal, otherwise down to the joint of contactor and bimetal, then out to the side
+        val lowerAux = d.kind == Kind.AUX && !d.vertical && !d.flipped && host?.kind == Kind.CONTACTOR && lower && name in listOf("14", "22", "34", "42")
+        val leftGap = name == "13" || name == "21" || name == "14" || name == "22"
+        val gapX = if (!upperAux && !lowerAux) null else host!!.x + host.w * (if (leftGap) 0.36f else 0.64f) + (if (name == "13" || name == "33" || name == "14" || name == "34") -1.6f else 1.6f)
+        val outer = name == "14" || name == "42"   // these take the upper lane, so neighbouring wires never cross
+        val gapLane = if (gapX == null) null else if (lowerAux) pin.y + 4.5f + 2.2f * (if (outer) 0 else 1) else pin.y - 5f - 1.5f * (if (name == "13" || name == "33") 0 else 1)
+        val jointY = if (lowerAux && sideX != null) host!!.y + host.h - 4f + 2.5f * (if (outer) 0 else 1) else null
+        val t = (if (jointY != null) sideX else gapX) ?: sideX ?: if (d.vertical) pin.y else pin.x
         val mid = if (d.vertical) pin.x else pin.y
         var best: Triple<Int, P, P>? = null
         var dist = Float.MAX_VALUE
@@ -61,7 +67,8 @@ fun Cabinet.route(a: Int, at: String, b: Int, bt: String, relaxed: Boolean = fal
         }
         val (i, from, q) = best ?: return null
         on[i].add(q)
-        val lead = if (gapX != null) listOf(pin, P(pin.x, gapLane!!), P(gapX, gapLane))
+        val lead = if (jointY != null) listOf(pin, P(pin.x, gapLane!!), P(gapX!!, gapLane), P(gapX, jointY), P(sideX!!, jointY))
+            else if (gapX != null) listOf(pin, P(pin.x, gapLane!!), P(gapX, gapLane))
             else if (sideX == null) listOf(pin)
             else listOfNotNull(pin, lane?.let { P(pin.x, it) }, P(sideX, lane ?: pin.y))
         return lead to q
